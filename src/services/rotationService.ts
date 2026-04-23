@@ -13,11 +13,7 @@ import {
   where,
   writeBatch,
 } from "firebase/firestore";
-import {
-  Meal,
-  Rotation,
-  RotationMeal,
-} from "../models/models";
+import { Meal, Rotation, RotationMeal } from "../models/models";
 
 export type RotationListItem = {
   rotationMealId: string;
@@ -58,6 +54,24 @@ function weightedRandomPick<T>(items: Array<{ item: T; weight: number }>): T {
   return items[items.length - 1].item;
 }
 
+function buildMealWeight(
+  meal: MealDoc,
+  usedProteins: Set<string>,
+  usedCuisines: Set<string>
+): number {
+  const favoriteWeight = Math.max(1, meal.favoriteScore + 1);
+
+  const proteinKey = normalize(meal.protein || "");
+  const cuisineKey = normalize(meal.cuisine || "");
+
+  const proteinBonus =
+    proteinKey && !usedProteins.has(proteinKey) ? 1.35 : 1.0;
+  const cuisineBonus =
+    cuisineKey && !usedCuisines.has(cuisineKey) ? 1.2 : 1.0;
+
+  return favoriteWeight * proteinBonus * cuisineBonus;
+}
+
 function buildRotationMeals(
   eligibleMeals: MealDoc[],
   rotationSize: number
@@ -69,22 +83,10 @@ function buildRotationMeals(
   const usedCuisines = new Set<string>();
 
   while (selected.length < rotationSize && remaining.length > 0) {
-    const weightedPool = remaining.map((meal) => {
-      const favoriteWeight = Math.max(1, meal.favoriteScore + 1);
-
-      const proteinKey = normalize(meal.protein || "");
-      const cuisineKey = normalize(meal.cuisine || "");
-
-      const proteinBonus =
-        proteinKey && !usedProteins.has(proteinKey) ? 1.35 : 1.0;
-      const cuisineBonus =
-        cuisineKey && !usedCuisines.has(cuisineKey) ? 1.2 : 1.0;
-
-      return {
-        item: meal,
-        weight: favoriteWeight * proteinBonus * cuisineBonus,
-      };
-    });
+    const weightedPool = remaining.map((meal) => ({
+      item: meal,
+      weight: buildMealWeight(meal, usedProteins, usedCuisines),
+    }));
 
     const chosen = weightedRandomPick(weightedPool);
     selected.push(chosen);
@@ -145,6 +147,99 @@ async function getNextSequenceNumber(mealPlanId: string): Promise<number> {
   return latestRotation.sequenceNumber + 1;
 }
 
+async function getMostRecentCompletedRotationMealIds(
+  mealPlanId: string
+): Promise<Set<string>> {
+  const rotationsRef = collection(db, "mealPlans", mealPlanId, "rotations");
+  const completedQuery = query(
+    rotationsRef,
+    where("status", "==", "completed"),
+    orderBy("sequenceNumber", "desc"),
+    limit(1)
+  );
+
+  const completedSnapshot = await getDocs(completedQuery);
+
+  if (completedSnapshot.empty) {
+    return new Set<string>();
+  }
+
+  const completedRotationId = completedSnapshot.docs[0].id;
+
+  const rotationMealsRef = collection(
+    db,
+    "mealPlans",
+    mealPlanId,
+    "rotations",
+    completedRotationId,
+    "meals"
+  );
+
+  const rotationMealsSnapshot = await getDocs(rotationMealsRef);
+
+  return new Set<string>(
+    rotationMealsSnapshot.docs.map(
+      (docSnap) => (docSnap.data() as RotationMeal).mealId
+    )
+  );
+}
+
+function buildAutoSwapCandidatePool(
+  eligibleMeals: MealDoc[],
+  currentMealsExcludingTarget: RotationListItem[],
+  targetMealId: string,
+  previousCompletedMealIds: Set<string>,
+  excludePreviousCompleted: boolean
+): MealDoc[] {
+  const currentMealIds = new Set(
+    currentMealsExcludingTarget.map((meal) => meal.mealId)
+  );
+
+  return eligibleMeals.filter((meal) => {
+    if (meal.id === targetMealId) {
+      return false;
+    }
+
+    if (currentMealIds.has(meal.id)) {
+      return false;
+    }
+
+    if (excludePreviousCompleted && previousCompletedMealIds.has(meal.id)) {
+      return false;
+    }
+
+    return true;
+  });
+}
+
+function chooseAutoSwapMeal(
+  candidates: MealDoc[],
+  currentMealsExcludingTarget: RotationListItem[]
+): MealDoc {
+  if (candidates.length === 0) {
+    throw new Error("No eligible meals were available for Auto Swap.");
+  }
+
+  const usedProteins = new Set(
+    currentMealsExcludingTarget
+      .map((meal) => normalize(meal.protein || ""))
+      .filter(Boolean)
+  );
+
+  const usedCuisines = new Set(
+    currentMealsExcludingTarget
+      .map((meal) => normalize(meal.cuisine || ""))
+      .filter(Boolean)
+  );
+
+  const weightedPool = candidates.map((meal) => ({
+    item: meal,
+    weight: buildMealWeight(meal, usedProteins, usedCuisines),
+  }));
+
+  return weightedRandomPick(weightedPool);
+}
+
 export async function replaceMealInActiveRotation(
   mealPlanId: string,
   rotationMealId: string,
@@ -158,8 +253,7 @@ export async function replaceMealInActiveRotation(
 
   const mealAlreadyExistsInRotation = activeRotation.meals.some(
     (meal) =>
-      meal.mealId === newMealId &&
-      meal.rotationMealId !== rotationMealId
+      meal.mealId === newMealId && meal.rotationMealId !== rotationMealId
   );
 
   if (mealAlreadyExistsInRotation) {
@@ -186,6 +280,64 @@ export async function replaceMealInActiveRotation(
   await updateDoc(rotationMealRef, {
     mealId: newMealId,
   });
+}
+
+export async function autoSwapMealInActiveRotation(
+  mealPlanId: string,
+  rotationMealId: string
+): Promise<void> {
+  const activeRotation = await getActiveRotation(mealPlanId);
+
+  if (!activeRotation) {
+    throw new Error("No active rotation found.");
+  }
+
+  const targetMeal = activeRotation.meals.find(
+    (meal) => meal.rotationMealId === rotationMealId
+  );
+
+  if (!targetMeal) {
+    throw new Error("Rotation meal not found.");
+  }
+
+  const currentMealsExcludingTarget = activeRotation.meals.filter(
+    (meal) => meal.rotationMealId !== rotationMealId
+  );
+
+  const [eligibleMeals, previousCompletedMealIds] = await Promise.all([
+    getEligibleMeals(mealPlanId),
+    getMostRecentCompletedRotationMealIds(mealPlanId),
+  ]);
+
+  let candidates = buildAutoSwapCandidatePool(
+    eligibleMeals,
+    currentMealsExcludingTarget,
+    targetMeal.mealId,
+    previousCompletedMealIds,
+    true
+  );
+
+  if (candidates.length === 0) {
+    candidates = buildAutoSwapCandidatePool(
+      eligibleMeals,
+      currentMealsExcludingTarget,
+      targetMeal.mealId,
+      previousCompletedMealIds,
+      false
+    );
+  }
+
+  if (candidates.length === 0) {
+    throw new Error("No eligible meals were available for Auto Swap.");
+  }
+
+  const chosenMeal = chooseAutoSwapMeal(candidates, currentMealsExcludingTarget);
+
+  await replaceMealInActiveRotation(
+    mealPlanId,
+    rotationMealId,
+    chosenMeal.id
+  );
 }
 
 export async function getActiveRotation(

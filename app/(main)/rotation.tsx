@@ -9,6 +9,7 @@ import Swipeable, {
 
 import { useMealPlan } from "@/src/context/MealPlanContext";
 import {
+  autoSwapMealInActiveRotation,
   generateActiveRotation,
   getActiveRotation,
   RotationListItem,
@@ -32,15 +33,17 @@ function SwipeAction({
 type RotationRowProps = {
   item: RotationListItem;
   onOpenMeal: (mealId: string) => void;
-  onReplaceMeal: (item: RotationListItem) => void;
-  onRemoveMeal: (item: RotationListItem) => void;
+  onChooseMeal: (item: RotationListItem) => void;
+  onAutoSwapMeal: (item: RotationListItem) => void;
+  isSwapping: boolean;
 };
 
 function RotationRow({
   item,
   onOpenMeal,
-  onReplaceMeal,
-  onRemoveMeal,
+  onChooseMeal,
+  onAutoSwapMeal,
+  isSwapping,
 }: RotationRowProps) {
   const swipeableRef = useRef<SwipeableMethods | null>(null);
   const isPlanned = item.status === "planned";
@@ -50,19 +53,25 @@ function RotationRow({
   };
 
   const renderRightActions = () => {
-    return <SwipeAction label="Auto Swap" style={AppStyles.swipeActionExclude} />;
+    return (
+      <SwipeAction label="Auto Swap" style={AppStyles.swipeActionExclude} />
+    );
   };
 
   const handleSwipeOpen = (direction: "left" | "right") => {
     swipeableRef.current?.close();
 
+    if (isSwapping) {
+      return;
+    }
+
     if (direction === "left") {
-      onReplaceMeal(item);
+      onChooseMeal(item);
       return;
     }
 
     if (direction === "right") {
-      onRemoveMeal(item);
+      onAutoSwapMeal(item);
     }
   };
 
@@ -77,14 +86,17 @@ function RotationRow({
       renderLeftActions={renderLeftActions}
       renderRightActions={renderRightActions}
       onSwipeableOpen={handleSwipeOpen}
+      enabled={!isSwapping}
     >
       <Pressable
         onPress={() => onOpenMeal(item.mealId)}
+        disabled={isSwapping}
         style={[
           AppStyles.listRow,
           isPlanned
             ? AppStyles.listRowIncluded
             : AppStyles.listRowExcluded,
+          isSwapping && AppStyles.savingListRow,
         ]}
       >
         <Text
@@ -96,7 +108,7 @@ function RotationRow({
           numberOfLines={1}
           ellipsizeMode="tail"
         >
-          {item.name}
+          {isSwapping ? "Thinking..." : item.name}
         </Text>
       </Pressable>
     </Swipeable>
@@ -109,6 +121,7 @@ export default function RotationScreen() {
   const [rotationMeals, setRotationMeals] = useState<RotationListItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [generating, setGenerating] = useState(false);
+  const [swappingMealId, setSwappingMealId] = useState<string | null>(null);
 
   const loadRotation = useCallback(async () => {
     if (!mealPlanId) {
@@ -159,20 +172,45 @@ export default function RotationScreen() {
   };
 
   const handleOpenMeal = (mealId: string) => {
+    if (swappingMealId !== null) {
+      return;
+    }
+
     router.push({
       pathname: "/meal/[mealId]",
       params: { mealId },
     });
   };
 
-  const handleReplaceMeal = (_item: RotationListItem) => {
-    Alert.alert(
-      "Replace not ready yet",
-      "Automatic replacement logic will come later."
-    );
+  const handleChooseMeal = async (item: RotationListItem) => {
+    if (!mealPlanId) {
+      return;
+    }
+
+    try {
+      setSwappingMealId(item.rotationMealId);
+
+      await autoSwapMealInActiveRotation(mealPlanId, item.rotationMealId);
+
+      const updatedRotation = await getActiveRotation(mealPlanId);
+      setRotationMeals(updatedRotation?.meals ?? []);
+    } catch (error) {
+      console.log("Auto swap failed:", error);
+
+      const message =
+        error instanceof Error ? error.message : "Unable to auto swap meal.";
+
+      Alert.alert("Could not auto swap", message);
+    } finally {
+      setSwappingMealId(null);
+    }
   };
 
-  const handleRemoveMeal = (item: RotationListItem) => {
+  const handleAutoSwapMeal = (item: RotationListItem) => {
+    if (swappingMealId !== null) {
+      return;
+    }
+
     router.push({
       pathname: "/(main)/add-to-rotation",
       params: {
@@ -191,7 +229,7 @@ export default function RotationScreen() {
         <Pressable
           onPress={handleGenerateRotation}
           style={AppStyles.textAction}
-          disabled={generating || loading}
+          disabled={generating || loading || swappingMealId !== null}
         >
           <Text style={AppStyles.textActionText}>
             {generating ? "Generating..." : "Generate"}
@@ -215,8 +253,9 @@ export default function RotationScreen() {
               <RotationRow
                 item={item}
                 onOpenMeal={handleOpenMeal}
-                onReplaceMeal={handleReplaceMeal}
-                onRemoveMeal={handleRemoveMeal}
+                onChooseMeal={handleChooseMeal}
+                onAutoSwapMeal={handleAutoSwapMeal}
+                isSwapping={swappingMealId === item.rotationMealId}
               />
             )}
           />
