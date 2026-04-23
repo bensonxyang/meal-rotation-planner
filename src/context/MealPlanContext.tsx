@@ -1,21 +1,24 @@
+//MealPlanContext.tsx
+
 import {
-    createContext,
-    ReactNode,
-    useContext,
-    useEffect,
-    useState,
+  createContext,
+  ReactNode,
+  useContext,
+  useEffect,
+  useState,
 } from "react";
 
 import { useAuth } from "@/src/context/AuthContext";
 import {
-    ensureUserProfile,
-    getUserMealPlans,
+  ensureUserProfile,
+  getUserMealPlans,
 } from "@/src/services/userService";
+
+type MealPlanStatus = "checking" | "hasMealPlan" | "noMealPlan";
 
 type MealPlanContextType = {
   mealPlanId: string | null;
-  hasMealPlan: boolean;
-  loading: boolean;
+  status: MealPlanStatus;
   refreshMealPlanState: () => Promise<void>;
 };
 
@@ -31,50 +34,68 @@ export function MealPlanProvider({ children }: MealPlanProviderProps) {
   const { user, loading: authLoading } = useAuth();
 
   const [mealPlanId, setMealPlanId] = useState<string | null>(null);
-  const [hasMealPlan, setHasMealPlan] = useState(false);
-  const [loading, setLoading] = useState(true);
+  const [resolvedForUid, setResolvedForUid] = useState<string | null>(null);
+  const [resolvedStatus, setResolvedStatus] =
+    useState<MealPlanStatus>("noMealPlan");
+
+  const currentUid = user?.uid ?? null;
+
+  const status: MealPlanStatus = !currentUid
+    ? "noMealPlan"
+    : resolvedForUid !== currentUid
+    ? "checking"
+    : resolvedStatus;
 
   const refreshMealPlanState = async () => {
     if (authLoading) {
       return;
     }
 
-    if (!user) {
+    const uid = user?.uid ?? null;
+
+    if (!uid) {
       setMealPlanId(null);
-      setHasMealPlan(false);
-      setLoading(false);
+      setResolvedForUid(null);
+      setResolvedStatus("noMealPlan");
       return;
     }
 
     try {
-      setLoading(true);
-
-      await ensureUserProfile(user.uid, user.email ?? "");
-      const mealPlans = await getUserMealPlans(user.uid);
+      await ensureUserProfile(uid, user?.email ?? "");
+      const mealPlans = await getUserMealPlans(uid);
 
       if (mealPlans.length > 0) {
         setMealPlanId(mealPlans[0].mealPlanId);
-        setHasMealPlan(true);
+        setResolvedStatus("hasMealPlan");
       } else {
         setMealPlanId(null);
-        setHasMealPlan(false);
+        setResolvedStatus("noMealPlan");
       }
+
+      setResolvedForUid(uid);
     } catch (error) {
       console.log("Meal plan bootstrap failed:", error);
       setMealPlanId(null);
-      setHasMealPlan(false);
-    } finally {
-      setLoading(false);
+      setResolvedStatus("noMealPlan");
+      setResolvedForUid(uid);
     }
   };
 
   useEffect(() => {
-    refreshMealPlanState();
-  }, [authLoading, user]);
+    if (authLoading) {
+      return;
+    }
+
+    void refreshMealPlanState();
+  }, [authLoading, currentUid]);
 
   return (
     <MealPlanContext.Provider
-      value={{ mealPlanId, hasMealPlan, loading, refreshMealPlanState }}
+      value={{
+        mealPlanId,
+        status,
+        refreshMealPlanState,
+      }}
     >
       {children}
     </MealPlanContext.Provider>

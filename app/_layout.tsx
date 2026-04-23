@@ -14,49 +14,48 @@ function RootNavigator() {
   const segments = useSegments();
 
   const { user, loading: authLoading } = useAuth();
-  const { hasMealPlan, loading: mealPlanLoading } = useMealPlan();
+  const { status: mealPlanStatus } = useMealPlan();
+
+  const currentGroup = segments[0] ?? "(none)";
+  const currentPath = "/" + segments.join("/");
+
+  console.log("[RootNavigator]", {
+    authLoading,
+    currentGroup,
+    currentPath,
+    mealPlanStatus,
+    segments,
+  });
 
   useEffect(() => {
     if (authLoading) {
       return;
     }
 
-    const currentGroup = segments[0];
-
-    type AppRoute = "/login" | "/welcome" | "/";
-    let targetRoute: AppRoute | null = null;
-
     if (!user) {
       if (currentGroup !== "(auth)") {
-        targetRoute = "/login";
+        router.replace("/login");
       }
-    } else if (mealPlanLoading) {
       return;
-    } else if (!hasMealPlan) {
+    }
+
+    if (mealPlanStatus === "checking") {
+      return;
+    }
+
+    if (mealPlanStatus === "noMealPlan") {
       if (currentGroup !== "(setup)") {
-        targetRoute = "/welcome";
+        router.replace("/welcome");
       }
-    } else {
-      if (currentGroup !== "(main)") {
-        targetRoute = "/";
-      }
+      return;
     }
 
-    console.log("RootNavigator", {
-      authLoading,
-      hasUser: !!user,
-      mealPlanLoading,
-      hasMealPlan,
-      currentGroup,
-      targetRoute,
-    });
-
-    if (targetRoute) {
-      router.replace(targetRoute);
+    if (currentGroup !== "(main)") {
+      router.replace("/");
     }
-  }, [authLoading, user, mealPlanLoading, hasMealPlan, segments, router]);
+  }, [authLoading, user, mealPlanStatus, currentGroup, router]);
 
-  if (authLoading || (user && mealPlanLoading)) {
+  if (authLoading || (!!user && mealPlanStatus === "checking")) {
     return (
       <View
         style={{
@@ -75,7 +74,6 @@ function RootNavigator() {
 }
 
 export default function RootLayout() {
-
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
       <AuthProvider>

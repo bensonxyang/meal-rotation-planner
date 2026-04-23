@@ -1,6 +1,6 @@
-export type RotationStatus = "new" | "active" | "completed";
+export type RotationStatus = "planned" | "active" | "completed";
 
-export type RotationMealStatus = "new" | "current" | "cooked";
+export type RotationMealStatus = "planned" | "cooked";
 
 export type MealPlanRole = "owner" | "member";
 

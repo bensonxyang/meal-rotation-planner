@@ -1,3 +1,5 @@
+// styles/AppStyles.ts
+
 import { StyleSheet } from "react-native";
 import { AppColors } from "./AppColors";
 
@@ -90,7 +92,7 @@ export const AppStyles = StyleSheet.create({
     paddingVertical: 12,
   },
 
-  headerHomeRow: {
+  headerRow: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
@@ -110,13 +112,6 @@ export const AppStyles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     minWidth: 0,
-  },
-
-  headerMetaRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: 12,
   },
 
   headerMetaEmail: {
@@ -242,45 +237,6 @@ export const AppStyles = StyleSheet.create({
     marginTop: 16,
   },
 
-  sheetContainer: {
-    flex: 1,
-    backgroundColor: AppColors.surface,
-    borderRadius: 8,
-    overflow: "hidden",
-    borderWidth: 1,
-    borderColor: AppColors.border,
-  },
-
-  sheetListContent: {
-    paddingBottom: 0,
-  },
-
-  sheetRow: {
-    minHeight: 44,
-    justifyContent: "center",
-    paddingHorizontal: 12,
-    borderWidth: 0,
-    borderColor: AppColors.border,
-  },
-
-  sheetRowIncluded: {
-    backgroundColor: AppColors.surface,
-  },
-
-  sheetRowExcluded: {
-    backgroundColor: "#223A5E",
-  },
-
-  sheetRowTextIncluded: {
-    color: AppColors.text,
-    fontSize: 16,
-  },
-
-  sheetRowTextExcluded: {
-    color: "#8FA3BF",
-    fontSize: 16,
-  },
-
   swipeActionInclude: {
     flex: 1,
     backgroundColor: "#1E7A46",
@@ -311,5 +267,51 @@ export const AppStyles = StyleSheet.create({
     marginTop: 8,
     paddingRight: 4,
   },
+
+  compactListContainer: {
+    backgroundColor: "transparent",
+    borderRadius: 8,
+    overflow: "hidden",
+    borderWidth: 1,
+    borderColor: AppColors.border,
+  },
+
+  listContainer: {
+    flex: 1,
+    backgroundColor: AppColors.surface,
+    borderRadius: 8,
+    overflow: "hidden",
+    borderWidth: 1,
+    borderColor: AppColors.border,
+  },
+
+  listRow: {
+    minHeight: 44,
+    justifyContent: "center",
+    paddingHorizontal: 12,
+    borderWidth: 0,
+    borderColor: AppColors.border,
+  },
+
+  listRowIncluded: {
+    backgroundColor: AppColors.surface,
+  },
+
+  listRowExcluded: {
+    backgroundColor: "#223A5E",
+  },
+
+  listRowTextExcluded: {
+    color: "#8FA3BF",
+    fontSize: 16,
+  },
+
+  pressedListRow: {
+    backgroundColor: AppColors.pressedSurface,
+  },
+
+  savingListRow: {
+  backgroundColor: AppColors.pressedSurface,
+},
 
 });

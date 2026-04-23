@@ -44,7 +44,7 @@ export function AppHeader() {
   if (isHome) {
     return (
       <View style={AppStyles.headerContainer}>
-        <View style={AppStyles.headerHomeRow}>
+        <View style={AppStyles.headerRow}>
           <View style={AppStyles.headerHomeLeft}>
             <Text style={AppStyles.headerTitle}>{title}</Text>
             {user?.email ? (
@@ -79,7 +79,7 @@ export function AppHeader() {
           </Text>
         </View>
 
-        <View style={AppStyles.headerMetaRow}>
+        <View style={AppStyles.headerRow}>
           <Text
             style={AppStyles.headerMetaEmail}
             numberOfLines={1}
