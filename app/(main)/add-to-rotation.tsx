@@ -10,8 +10,8 @@ import {
   MealWithId,
 } from "@/src/services/mealService";
 import {
-  getActiveRotation,
-  replaceMealInActiveRotation,
+  getRotationDetails,
+  replaceMealInRotation,
 } from "@/src/services/rotationService";
 import { AppStyles } from "@/styles/AppStyles";
 
@@ -19,10 +19,12 @@ export default function AddToRotationScreen() {
   const { mealPlanId } = useMealPlan();
 
   const {
+    rotationId,
     rotationMealId,
     currentMealId,
     currentMealName,
   } = useLocalSearchParams<{
+    rotationId: string;
     rotationMealId: string;
     currentMealId: string;
     currentMealName: string;
@@ -33,7 +35,7 @@ export default function AddToRotationScreen() {
   const [savingMealId, setSavingMealId] = useState<string | null>(null);
 
   const loadMeals = useCallback(async () => {
-    if (!mealPlanId || !rotationMealId || !currentMealId) {
+    if (!mealPlanId || !rotationId || !rotationMealId || !currentMealId) {
       setMeals([]);
       setLoading(false);
       return;
@@ -42,13 +44,13 @@ export default function AddToRotationScreen() {
     try {
       setLoading(true);
 
-      const [catalogMeals, activeRotation] = await Promise.all([
+      const [catalogMeals, rotationDetails] = await Promise.all([
         getMealsForMealPlan(mealPlanId),
-        getActiveRotation(mealPlanId),
+        getRotationDetails(mealPlanId, rotationId),
       ]);
 
       const rotationMealIds = new Set(
-        (activeRotation?.meals ?? []).map((meal) => meal.mealId)
+        (rotationDetails?.meals ?? []).map((meal) => meal.mealId)
       );
 
       rotationMealIds.delete(currentMealId);
@@ -64,7 +66,7 @@ export default function AddToRotationScreen() {
     } finally {
       setLoading(false);
     }
-  }, [mealPlanId, rotationMealId, currentMealId]);
+  }, [mealPlanId, rotationId, rotationMealId, currentMealId]);
 
   useFocusEffect(
     useCallback(() => {
@@ -73,27 +75,31 @@ export default function AddToRotationScreen() {
   );
 
   const handleSelectMeal = async (meal: MealWithId) => {
-    if (!mealPlanId || !rotationMealId) {
+    if (!mealPlanId || !rotationId || !rotationMealId) {
       return;
     }
 
     try {
       setSavingMealId(meal.id);
 
-      await replaceMealInActiveRotation(
+      await replaceMealInRotation(
         mealPlanId,
+        rotationId,
         rotationMealId,
         meal.id
       );
 
-      router.replace("/rotation");
+      router.replace({
+        pathname: "/rotation",
+        params: { rotationId },
+      });
     } catch (error) {
       console.log("Replace meal in rotation failed:", error);
 
       const message =
         error instanceof Error
           ? error.message
-          : "Unable to add meal to current rotation.";
+          : "Unable to add meal to rotation.";
 
       Alert.alert("Could not update rotation", message);
     } finally {
@@ -129,7 +135,7 @@ export default function AddToRotationScreen() {
                 style={({ pressed }) => [
                   AppStyles.listRow,
                   pressed && savingMealId === null && AppStyles.pressedListRow,
-                  savingMealId === item.id && AppStyles.pressedListRow,
+                  savingMealId === item.id && AppStyles.savingListRow,
                 ]}
               >
                 <Text style={AppStyles.body} numberOfLines={1}>

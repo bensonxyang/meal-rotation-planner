@@ -13,7 +13,7 @@ import {
   where,
   writeBatch,
 } from "firebase/firestore";
-import { Meal, Rotation, RotationMeal } from "../models/models";
+import { Meal, Rotation, RotationMeal, RotationStatus } from "../models/models";
 
 export type RotationListItem = {
   rotationMealId: string;
@@ -28,10 +28,17 @@ export type RotationListItem = {
   favoriteScore: number;
 };
 
-export type ActiveRotationResult = {
+export type RotationDetailsResult = {
   rotationId: string;
   rotation: Rotation;
   meals: RotationListItem[];
+};
+
+export type RotationSummary = {
+  rotationId: string;
+  sequenceNumber: number;
+  mealCount: number;
+  status: RotationStatus;
 };
 
 type MealDoc = Meal & { id: string };
@@ -240,125 +247,18 @@ function chooseAutoSwapMeal(
   return weightedRandomPick(weightedPool);
 }
 
-export async function replaceMealInActiveRotation(
+async function getRotationById(
   mealPlanId: string,
-  rotationMealId: string,
-  newMealId: string
-): Promise<void> {
-  const activeRotation = await getActiveRotation(mealPlanId);
+  rotationId: string
+): Promise<RotationDetailsResult | null> {
+  const rotationRef = doc(db, "mealPlans", mealPlanId, "rotations", rotationId);
+  const rotationSnap = await getDoc(rotationRef);
 
-  if (!activeRotation) {
-    throw new Error("No active rotation found.");
-  }
-
-  const mealAlreadyExistsInRotation = activeRotation.meals.some(
-    (meal) =>
-      meal.mealId === newMealId && meal.rotationMealId !== rotationMealId
-  );
-
-  if (mealAlreadyExistsInRotation) {
-    throw new Error("That meal is already in the current rotation.");
-  }
-
-  const mealRef = doc(db, "mealPlans", mealPlanId, "meals", newMealId);
-  const mealSnapshot = await getDoc(mealRef);
-
-  if (!mealSnapshot.exists()) {
-    throw new Error("Selected meal was not found.");
-  }
-
-  const rotationMealRef = doc(
-    db,
-    "mealPlans",
-    mealPlanId,
-    "rotations",
-    activeRotation.rotationId,
-    "meals",
-    rotationMealId
-  );
-
-  await updateDoc(rotationMealRef, {
-    mealId: newMealId,
-  });
-}
-
-export async function autoSwapMealInActiveRotation(
-  mealPlanId: string,
-  rotationMealId: string
-): Promise<void> {
-  const activeRotation = await getActiveRotation(mealPlanId);
-
-  if (!activeRotation) {
-    throw new Error("No active rotation found.");
-  }
-
-  const targetMeal = activeRotation.meals.find(
-    (meal) => meal.rotationMealId === rotationMealId
-  );
-
-  if (!targetMeal) {
-    throw new Error("Rotation meal not found.");
-  }
-
-  const currentMealsExcludingTarget = activeRotation.meals.filter(
-    (meal) => meal.rotationMealId !== rotationMealId
-  );
-
-  const [eligibleMeals, previousCompletedMealIds] = await Promise.all([
-    getEligibleMeals(mealPlanId),
-    getMostRecentCompletedRotationMealIds(mealPlanId),
-  ]);
-
-  let candidates = buildAutoSwapCandidatePool(
-    eligibleMeals,
-    currentMealsExcludingTarget,
-    targetMeal.mealId,
-    previousCompletedMealIds,
-    true
-  );
-
-  if (candidates.length === 0) {
-    candidates = buildAutoSwapCandidatePool(
-      eligibleMeals,
-      currentMealsExcludingTarget,
-      targetMeal.mealId,
-      previousCompletedMealIds,
-      false
-    );
-  }
-
-  if (candidates.length === 0) {
-    throw new Error("No eligible meals were available for Auto Swap.");
-  }
-
-  const chosenMeal = chooseAutoSwapMeal(candidates, currentMealsExcludingTarget);
-
-  await replaceMealInActiveRotation(
-    mealPlanId,
-    rotationMealId,
-    chosenMeal.id
-  );
-}
-
-export async function getActiveRotation(
-  mealPlanId: string
-): Promise<ActiveRotationResult | null> {
-  const rotationsRef = collection(db, "mealPlans", mealPlanId, "rotations");
-  const activeQuery = query(
-    rotationsRef,
-    where("status", "==", "active"),
-    limit(1)
-  );
-
-  const activeSnapshot = await getDocs(activeQuery);
-
-  if (activeSnapshot.empty) {
+  if (!rotationSnap.exists()) {
     return null;
   }
 
-  const rotationDoc = activeSnapshot.docs[0];
-  const rotationId = rotationDoc.id;
-  const rotation = rotationDoc.data() as Rotation;
+  const rotation = rotationSnap.data() as Rotation;
 
   const rotationMealsRef = collection(
     db,
@@ -415,23 +315,140 @@ export async function getActiveRotation(
   };
 }
 
-export async function generateActiveRotation(
+export async function getActiveRotation(
   mealPlanId: string
-): Promise<ActiveRotationResult> {
-  const existingActive = await getActiveRotation(mealPlanId);
+): Promise<RotationDetailsResult | null> {
+  const rotationsRef = collection(db, "mealPlans", mealPlanId, "rotations");
+  const activeQuery = query(
+    rotationsRef,
+    where("status", "==", "active"),
+    limit(1)
+  );
 
-  if (existingActive) {
-    throw new Error("An active rotation already exists.");
+  const activeSnapshot = await getDocs(activeQuery);
+
+  if (activeSnapshot.empty) {
+    return null;
   }
 
+  const rotationDoc = activeSnapshot.docs[0];
+  return getRotationById(mealPlanId, rotationDoc.id);
+}
+
+export async function getPlannedRotations(
+  mealPlanId: string
+): Promise<RotationSummary[]> {
+  const rotationsRef = collection(db, "mealPlans", mealPlanId, "rotations");
+  const plannedQuery = query(
+    rotationsRef,
+    where("status", "==", "planned"),
+    orderBy("sequenceNumber", "asc")
+  );
+
+  const snapshot = await getDocs(plannedQuery);
+
+  return snapshot.docs.map((docSnap) => {
+    const data = docSnap.data() as Rotation;
+
+    return {
+      rotationId: docSnap.id,
+      sequenceNumber: data.sequenceNumber,
+      mealCount: data.mealCount,
+      status: data.status,
+    };
+  });
+}
+
+export async function getCompletedRotations(
+  mealPlanId: string
+): Promise<RotationSummary[]> {
+  const rotationsRef = collection(db, "mealPlans", mealPlanId, "rotations");
+  const completedQuery = query(
+    rotationsRef,
+    where("status", "==", "completed"),
+    orderBy("sequenceNumber", "desc")
+  );
+
+  const snapshot = await getDocs(completedQuery);
+
+  return snapshot.docs.map((docSnap) => {
+    const data = docSnap.data() as Rotation;
+
+    return {
+      rotationId: docSnap.id,
+      sequenceNumber: data.sequenceNumber,
+      mealCount: data.mealCount,
+      status: data.status,
+    };
+  });
+}
+
+export async function getRotationDetails(
+  mealPlanId: string,
+  rotationId: string
+): Promise<RotationDetailsResult | null> {
+  return getRotationById(mealPlanId, rotationId);
+}
+
+
+export async function replaceMealInActiveRotation(
+  mealPlanId: string,
+  rotationMealId: string,
+  newMealId: string
+): Promise<void> {
+  const activeRotation = await getActiveRotation(mealPlanId);
+
+  if (!activeRotation) {
+    throw new Error("No active rotation found.");
+  }
+
+  await replaceMealInRotation(
+    mealPlanId,
+    activeRotation.rotationId,
+    rotationMealId,
+    newMealId
+  );
+}
+
+export async function autoSwapMealInActiveRotation(
+  mealPlanId: string,
+  rotationMealId: string
+): Promise<void> {
+  const activeRotation = await getActiveRotation(mealPlanId);
+
+  if (!activeRotation) {
+    throw new Error("No active rotation found.");
+  }
+
+  await autoSwapMealInRotation(
+    mealPlanId,
+    activeRotation.rotationId,
+    rotationMealId
+  );
+}
+
+export async function generatePlannedRotation(
+  mealPlanId: string
+): Promise<RotationDetailsResult> {
   const rotationSize = await getRotationSize(mealPlanId);
-  const eligibleMeals = await getEligibleMeals(mealPlanId);
+  const [eligibleMeals, previousCompletedMealIds] = await Promise.all([
+    getEligibleMeals(mealPlanId),
+    getMostRecentCompletedRotationMealIds(mealPlanId),
+  ]);
 
   if (eligibleMeals.length === 0) {
     throw new Error("There are no included meals available to build a rotation.");
   }
 
-  const selectedMeals = buildRotationMeals(eligibleMeals, rotationSize);
+  let candidateMeals = eligibleMeals.filter(
+    (meal) => !previousCompletedMealIds.has(meal.id)
+  );
+
+  if (candidateMeals.length < rotationSize) {
+    candidateMeals = eligibleMeals;
+  }
+
+  const selectedMeals = buildRotationMeals(candidateMeals, rotationSize);
   const nextSequenceNumber = await getNextSequenceNumber(mealPlanId);
 
   const rotationsRef = collection(db, "mealPlans", mealPlanId, "rotations");
@@ -442,7 +459,7 @@ export async function generateActiveRotation(
   const newRotation: Rotation = {
     sequenceNumber: nextSequenceNumber,
     mealCount: selectedMeals.length,
-    status: "active",
+    status: "planned",
   };
 
   batch.set(newRotationRef, newRotation);
@@ -470,11 +487,224 @@ export async function generateActiveRotation(
 
   await batch.commit();
 
-  const createdRotation = await getActiveRotation(mealPlanId);
+  const createdRotation = await getRotationById(mealPlanId, newRotationRef.id);
 
   if (!createdRotation) {
     throw new Error("Rotation was created, but could not be reloaded.");
   }
 
   return createdRotation;
+}
+
+export async function activatePlannedRotation(
+  mealPlanId: string,
+  rotationId: string
+): Promise<void> {
+  const activeRotation = await getActiveRotation(mealPlanId);
+
+  if (activeRotation) {
+    throw new Error("An active rotation already exists.");
+  }
+
+  const rotationRef = doc(db, "mealPlans", mealPlanId, "rotations", rotationId);
+  const rotationSnap = await getDoc(rotationRef);
+
+  if (!rotationSnap.exists()) {
+    throw new Error("Rotation not found.");
+  }
+
+  const rotation = rotationSnap.data() as Rotation;
+
+  if (rotation.status !== "planned") {
+    throw new Error("Only planned rotations can be activated.");
+  }
+
+  await updateDoc(rotationRef, {
+    status: "active",
+  });
+}
+
+export async function completeActiveRotation(
+  mealPlanId: string
+): Promise<void> {
+  const activeRotation = await getActiveRotation(mealPlanId);
+
+  if (!activeRotation) {
+    throw new Error("No active rotation found.");
+  }
+
+  const rotationRef = doc(
+    db,
+    "mealPlans",
+    mealPlanId,
+    "rotations",
+    activeRotation.rotationId
+  );
+
+  await updateDoc(rotationRef, {
+    status: "completed",
+  });
+}
+
+export async function updateRotationMealStatus(
+  mealPlanId: string,
+  rotationId: string,
+  rotationMealId: string,
+  status: RotationMeal["status"]
+): Promise<void> {
+  const rotationRef = doc(db, "mealPlans", mealPlanId, "rotations", rotationId);
+  const rotationSnap = await getDoc(rotationRef);
+
+  if (!rotationSnap.exists()) {
+    throw new Error("Rotation not found.");
+  }
+
+  const rotation = rotationSnap.data() as Rotation;
+
+  if (rotation.status !== "active") {
+    throw new Error("Meal status can only be changed on the active rotation.");
+  }
+
+  const rotationMealRef = doc(
+    db,
+    "mealPlans",
+    mealPlanId,
+    "rotations",
+    rotationId,
+    "meals",
+    rotationMealId
+  );
+
+  await updateDoc(rotationMealRef, {
+    status,
+  });
+}
+export async function getAllRotations(
+  mealPlanId: string
+): Promise<RotationSummary[]> {
+  const rotationsRef = collection(db, "mealPlans", mealPlanId, "rotations");
+  const allQuery = query(rotationsRef, orderBy("sequenceNumber", "asc"));
+  const snapshot = await getDocs(allQuery);
+
+  return snapshot.docs.map((docSnap) => {
+    const data = docSnap.data() as Rotation;
+
+    return {
+      rotationId: docSnap.id,
+      sequenceNumber: data.sequenceNumber,
+      mealCount: data.mealCount,
+      status: data.status,
+    };
+  });
+}
+
+export async function replaceMealInRotation(
+  mealPlanId: string,
+  rotationId: string,
+  rotationMealId: string,
+  newMealId: string
+): Promise<void> {
+  const rotationDetails = await getRotationDetails(mealPlanId, rotationId);
+
+  if (!rotationDetails) {
+    throw new Error("Rotation not found.");
+  }
+
+  if (rotationDetails.rotation.status === "completed") {
+    throw new Error("Completed rotations cannot be edited.");
+  }
+
+  const mealAlreadyExistsInRotation = rotationDetails.meals.some(
+    (meal) =>
+      meal.mealId === newMealId && meal.rotationMealId !== rotationMealId
+  );
+
+  if (mealAlreadyExistsInRotation) {
+    throw new Error("That meal is already in this rotation.");
+  }
+
+  const mealRef = doc(db, "mealPlans", mealPlanId, "meals", newMealId);
+  const mealSnapshot = await getDoc(mealRef);
+
+  if (!mealSnapshot.exists()) {
+    throw new Error("Selected meal was not found.");
+  }
+
+  const rotationMealRef = doc(
+    db,
+    "mealPlans",
+    mealPlanId,
+    "rotations",
+    rotationId,
+    "meals",
+    rotationMealId
+  );
+
+  await updateDoc(rotationMealRef, {
+    mealId: newMealId,
+  });
+}
+
+export async function autoSwapMealInRotation(
+  mealPlanId: string,
+  rotationId: string,
+  rotationMealId: string
+): Promise<void> {
+  const rotationDetails = await getRotationDetails(mealPlanId, rotationId);
+
+  if (!rotationDetails) {
+    throw new Error("Rotation not found.");
+  }
+
+  if (rotationDetails.rotation.status === "completed") {
+    throw new Error("Completed rotations cannot be edited.");
+  }
+
+  const targetMeal = rotationDetails.meals.find(
+    (meal) => meal.rotationMealId === rotationMealId
+  );
+
+  if (!targetMeal) {
+    throw new Error("Rotation meal not found.");
+  }
+
+  const currentMealsExcludingTarget = rotationDetails.meals.filter(
+    (meal) => meal.rotationMealId !== rotationMealId
+  );
+
+  const [eligibleMeals, previousCompletedMealIds] = await Promise.all([
+    getEligibleMeals(mealPlanId),
+    getMostRecentCompletedRotationMealIds(mealPlanId),
+  ]);
+
+  let candidates = buildAutoSwapCandidatePool(
+    eligibleMeals,
+    currentMealsExcludingTarget,
+    targetMeal.mealId,
+    previousCompletedMealIds,
+    true
+  );
+
+  if (candidates.length === 0) {
+    candidates = buildAutoSwapCandidatePool(
+      eligibleMeals,
+      currentMealsExcludingTarget,
+      targetMeal.mealId,
+      previousCompletedMealIds,
+      false
+    );
+  }
+
+  if (candidates.length === 0) {
+    throw new Error("No eligible meals were available for Auto Swap.");
+  }
+
+  const chosenMeal = chooseAutoSwapMeal(candidates, currentMealsExcludingTarget);
+
+  await replaceMealInRotation(
+    mealPlanId,
+    rotationId,
+    rotationMealId,
+    chosenMeal.id
+  );
 }
