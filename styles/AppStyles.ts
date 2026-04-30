@@ -27,7 +27,7 @@ export const AppStyles = StyleSheet.create({
 
   title: {
     color: AppColors.text,
-    fontSize: 22,
+    fontSize: 20,
     fontWeight: "700",
   },
 
@@ -118,7 +118,7 @@ export const AppStyles = StyleSheet.create({
     flex: 1,
     minWidth: 0,
     fontSize: 12,
-    color: "#666",
+    color: AppColors.subtleText,
   },
 
   headerTitle: {
@@ -129,7 +129,7 @@ export const AppStyles = StyleSheet.create({
 
   headerSubtitle: {
     fontSize: 12,
-    color: "#666",
+    color: AppColors.subtleText,
     marginTop: 4,
   },
 
@@ -219,7 +219,7 @@ export const AppStyles = StyleSheet.create({
   },
 
   deleteActionText: {
-    color: "#D66B6B",
+    color: AppColors.dangerText,
     fontSize: 16,
     fontWeight: "600",
   },
@@ -239,21 +239,21 @@ export const AppStyles = StyleSheet.create({
 
   swipeActionInclude: {
     flex: 1,
-    backgroundColor: "#1E7A46",
+    backgroundColor: AppColors.swipePositive,
     justifyContent: "center",
     paddingHorizontal: 16,
   },
 
   swipeActionExclude: {
     flex: 1,
-    backgroundColor: "#4A5670",
+    backgroundColor: AppColors.swipeNeutral,
     justifyContent: "center",
     alignItems: "flex-end",
     paddingHorizontal: 16,
   },
 
   swipeActionText: {
-    color: "#FFFFFF",
+    color: AppColors.text,
     fontSize: 14,
     fontWeight: "700",
   },
@@ -298,11 +298,11 @@ export const AppStyles = StyleSheet.create({
   },
 
   listRowExcluded: {
-    backgroundColor: "#223A5E",
+    backgroundColor: AppColors.rowCompletedSurface,
   },
 
   listRowTextExcluded: {
-    color: "#8FA3BF",
+    color: AppColors.disabledText,
     fontSize: 16,
   },
 
@@ -312,6 +312,51 @@ export const AppStyles = StyleSheet.create({
 
   savingListRow: {
   backgroundColor: AppColors.pressedSurface,
+},
+
+rotationViewerRow: {
+  flexDirection: "row",
+  alignItems: "stretch",
+},
+
+rotationCheckboxColumn: {
+  backgroundColor: AppColors.surface,
+  width: 28,
+  alignItems: "center",
+  justifyContent: "center",
+},
+
+rotationCheckboxSpacer: {
+  backgroundColor: AppColors.surface,
+  width: 28,
+},
+
+rotationCheckboxBox: {
+  width: 15,
+  height: 15,
+  borderWidth: 1,
+  borderColor: AppColors.text,
+  alignItems: "center",
+  justifyContent: "center",
+},
+
+rotationCheckboxCheck: {  
+  color: AppColors.text,
+  fontSize: 12,
+  fontWeight: "700",
+  lineHeight: 12,
+},
+
+rotationViewerRowContent: {
+  flex: 1,
+},
+
+rotationCheckboxColumnCooked: {
+  backgroundColor: AppColors.rowCompletedSurface,
+},
+
+rotationViewerRowContentFull: {
+  flex: 1,
 },
 
 });

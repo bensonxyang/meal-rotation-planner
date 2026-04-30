@@ -1,6 +1,6 @@
 // models/models.ts
 
-export type RotationStatus = "planned" | "active" | "completed";
+export type RotationStatus = "active" | "completed";
 
 export type RotationMealStatus = "planned" | "cooked";
 

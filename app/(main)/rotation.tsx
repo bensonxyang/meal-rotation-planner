@@ -9,15 +9,14 @@ import Swipeable, {
 
 import { useMealPlan } from "@/src/context/MealPlanContext";
 import {
-  activatePlannedRotation,
   autoSwapMealInRotation,
-  completeActiveRotation,
-  generatePlannedRotation,
+  generateNextRotation,
   getAllRotations,
   getRotationDetails,
   RotationDetailsResult,
   RotationListItem,
   RotationSummary,
+  updateRotationMealStatus,
 } from "@/src/services/rotationService";
 import { AppStyles } from "@/styles/AppStyles";
 
@@ -38,33 +37,33 @@ function SwipeAction({
 type RotationRowProps = {
   item: RotationListItem;
   editable: boolean;
+  showCheckbox: boolean;
   isSwapping: boolean;
+  isTogglingCooked: boolean;
   onOpenMeal: (mealId: string) => void;
   onChooseMeal: (item: RotationListItem) => void;
   onAutoSwapMeal: (item: RotationListItem) => void;
+  onToggleCooked: (item: RotationListItem) => void;
 };
 
 function RotationRow({
   item,
   editable,
+  showCheckbox,
   isSwapping,
+  isTogglingCooked,
   onOpenMeal,
   onChooseMeal,
   onAutoSwapMeal,
+  onToggleCooked,
 }: RotationRowProps) {
   const swipeableRef = useRef<SwipeableMethods | null>(null);
+
   const isCooked = item.status === "cooked";
+  const showCookedStyling = showCheckbox && isCooked;
 
   const renderLeftActions = () => {
-    if (!editable) {
-      return <View />;
-    }
-
-    return <SwipeAction label="Choose" style={AppStyles.swipeActionInclude} />;
-  };
-
-  const renderRightActions = () => {
-    if (!editable) {
+    if (!editable || isCooked) {
       return <View />;
     }
 
@@ -73,10 +72,18 @@ function RotationRow({
     );
   };
 
+  const renderRightActions = () => {
+    if (!editable || isCooked) {
+      return <View />;
+    }
+
+    return <SwipeAction label="Choose" style={AppStyles.swipeActionInclude} />;
+  };
+
   const handleSwipeOpen = (direction: "left" | "right") => {
     swipeableRef.current?.close();
 
-    if (!editable || isSwapping) {
+    if (!editable || isSwapping || isTogglingCooked || isCooked) {
       return;
     }
 
@@ -91,43 +98,74 @@ function RotationRow({
   };
 
   return (
-    <Swipeable
-      ref={swipeableRef}
-      friction={1.0}
-      leftThreshold={1}
-      rightThreshold={1}
-      overshootLeft={false}
-      overshootRight={false}
-      renderLeftActions={renderLeftActions}
-      renderRightActions={renderRightActions}
-      onSwipeableOpen={handleSwipeOpen}
-      enabled={editable && !isSwapping}
-    >
-      <Pressable
-        onPress={() => onOpenMeal(item.mealId)}
-        disabled={isSwapping}
-        style={[
-          AppStyles.listRow,
-          isCooked ? AppStyles.listRowExcluded : AppStyles.listRowIncluded,
-          isSwapping && AppStyles.savingListRow,
-        ]}
-      >
-        <Text
-          style={isCooked ? AppStyles.listRowTextExcluded : AppStyles.body}
-          numberOfLines={1}
-          ellipsizeMode="tail"
+    <View style={AppStyles.rotationViewerRow}>
+      {showCheckbox && (
+        <Pressable
+          style={[
+            AppStyles.rotationCheckboxColumn,
+            showCookedStyling && AppStyles.rotationCheckboxColumnCooked,
+          ]}
+          disabled={isSwapping || isTogglingCooked}
+          onPress={() => onToggleCooked(item)}
         >
-          {isSwapping ? "Thinking..." : item.name}
-        </Text>
-      </Pressable>
-    </Swipeable>
+          <View style={AppStyles.rotationCheckboxBox}>
+            {isCooked ? (
+              <Text style={AppStyles.rotationCheckboxCheck}>✓</Text>
+            ) : null}
+          </View>
+        </Pressable>
+      )}
+
+      <View
+        style={
+          showCheckbox
+            ? AppStyles.rotationViewerRowContent
+            : AppStyles.rotationViewerRowContentFull
+        }
+      >
+        <Swipeable
+          ref={swipeableRef}
+          friction={1.0}
+          leftThreshold={1}
+          rightThreshold={1}
+          overshootLeft={false}
+          overshootRight={false}
+          renderLeftActions={renderLeftActions}
+          renderRightActions={renderRightActions}
+          onSwipeableOpen={handleSwipeOpen}
+          enabled={editable && !isSwapping && !isTogglingCooked && !isCooked}
+        >
+          <Pressable
+            onPress={() => onOpenMeal(item.mealId)}
+            disabled={isSwapping || isTogglingCooked}
+            style={[
+              AppStyles.listRow,
+              showCookedStyling
+                ? AppStyles.listRowExcluded
+                : AppStyles.listRowIncluded,
+              isSwapping && AppStyles.savingListRow,
+            ]}
+          >
+            <Text
+              style={
+                showCookedStyling
+                  ? AppStyles.listRowTextExcluded
+                  : AppStyles.body
+              }
+              numberOfLines={1}
+              ellipsizeMode="tail"
+            >
+              {isSwapping ? "Thinking..." : item.name}
+            </Text>
+          </Pressable>
+        </Swipeable>
+      </View>
+    </View>
   );
 }
 
 function formatRotationStatus(status: RotationSummary["status"]): string {
-  if (status === "active") return "Active";
-  if (status === "planned") return "Planned";
-  return "Completed";
+  return status === "active" ? "Active" : "Completed";
 }
 
 function getDefaultRotationIndex(rotations: RotationSummary[]): number {
@@ -141,12 +179,6 @@ function getDefaultRotationIndex(rotations: RotationSummary[]): number {
 
   if (activeIndex >= 0) {
     return activeIndex;
-  }
-
-  for (let i = rotations.length - 1; i >= 0; i -= 1) {
-    if (rotations[i].status === "planned") {
-      return i;
-    }
   }
 
   return rotations.length - 1;
@@ -165,9 +197,8 @@ export default function RotationScreen() {
 
   const [loading, setLoading] = useState(true);
   const [generating, setGenerating] = useState(false);
-  const [activating, setActivating] = useState(false);
-  const [completing, setCompleting] = useState(false);
   const [swappingMealId, setSwappingMealId] = useState<string | null>(null);
+  const [togglingMealId, setTogglingMealId] = useState<string | null>(null);
 
   const selectedSummary =
     selectedIndex >= 0 ? rotationSummaries[selectedIndex] : null;
@@ -175,15 +206,17 @@ export default function RotationScreen() {
   const isBusy =
     loading ||
     generating ||
-    activating ||
-    completing ||
-    swappingMealId !== null;
+    swappingMealId !== null ||
+    togglingMealId !== null;
 
-  const canEditCurrentRotation =
-    selectedSummary?.status === "active" || selectedSummary?.status === "planned";
+  const canEditCurrentRotation = selectedSummary?.status === "active";
 
   const loadSpecificRotation = useCallback(
     async (summaries: RotationSummary[], rotationId: string) => {
+      if (!mealPlanId) {
+        return false;
+      }
+
       const index = summaries.findIndex(
         (rotation) => rotation.rotationId === rotationId
       );
@@ -192,7 +225,7 @@ export default function RotationScreen() {
         return false;
       }
 
-      const details = await getRotationDetails(mealPlanId!, rotationId);
+      const details = await getRotationDetails(mealPlanId, rotationId);
 
       setSelectedIndex(index);
       setSelectedRotation(details);
@@ -204,6 +237,10 @@ export default function RotationScreen() {
 
   const loadDefaultRotation = useCallback(
     async (summaries: RotationSummary[]) => {
+      if (!mealPlanId) {
+        return;
+      }
+
       const defaultIndex = getDefaultRotationIndex(summaries);
 
       if (defaultIndex < 0) {
@@ -213,7 +250,7 @@ export default function RotationScreen() {
       }
 
       const details = await getRotationDetails(
-        mealPlanId!,
+        mealPlanId,
         summaries[defaultIndex].rotationId
       );
 
@@ -295,7 +332,7 @@ export default function RotationScreen() {
     try {
       setGenerating(true);
 
-      const createdRotation = await generatePlannedRotation(mealPlanId);
+      const createdRotation = await generateNextRotation(mealPlanId);
       const summaries = await getAllRotations(mealPlanId);
 
       setRotationSummaries(summaries);
@@ -307,7 +344,7 @@ export default function RotationScreen() {
       setSelectedIndex(newIndex);
       setSelectedRotation(createdRotation);
     } catch (error) {
-      console.log("Generate planned rotation failed:", error);
+      console.log("Generate rotation failed:", error);
 
       const message =
         error instanceof Error
@@ -379,75 +416,50 @@ export default function RotationScreen() {
     }
   };
 
-  const handleActivateRotation = async () => {
-    if (!mealPlanId || !selectedSummary || selectedSummary.status !== "planned") {
+  const handleToggleCooked = async (item: RotationListItem) => {
+    if (!mealPlanId || !selectedRotation || !canEditCurrentRotation) {
       return;
     }
 
-    try {
-      setActivating(true);
-
-      await activatePlannedRotation(mealPlanId, selectedSummary.rotationId);
-
-      const summaries = await getAllRotations(mealPlanId);
-      setRotationSummaries(summaries);
-
-      const newIndex = summaries.findIndex(
-        (rotation) => rotation.rotationId === selectedSummary.rotationId
-      );
-
-      const updatedDetails = await getRotationDetails(
-        mealPlanId,
-        selectedSummary.rotationId
-      );
-
-      setSelectedIndex(newIndex);
-      setSelectedRotation(updatedDetails);
-    } catch (error) {
-      console.log("Activate rotation failed:", error);
-
-      const message =
-        error instanceof Error ? error.message : "Unable to activate rotation.";
-
-      Alert.alert("Could not activate rotation", message);
-    } finally {
-      setActivating(false);
-    }
-  };
-
-  const handleCompleteRotation = async () => {
-    if (!mealPlanId || !selectedSummary || selectedSummary.status !== "active") {
-      return;
-    }
+    const nextStatus = item.status === "cooked" ? "planned" : "cooked";
+    const previousRotation = selectedRotation;
 
     try {
-      setCompleting(true);
+      setTogglingMealId(item.rotationMealId);
 
-      await completeActiveRotation(mealPlanId);
+      setSelectedRotation({
+        ...previousRotation,
+        meals: previousRotation.meals.map((meal) =>
+          meal.rotationMealId === item.rotationMealId
+            ? { ...meal, status: nextStatus }
+            : meal
+        ),
+      });
 
-      const summaries = await getAllRotations(mealPlanId);
-      setRotationSummaries(summaries);
-
-      const newIndex = summaries.findIndex(
-        (rotation) => rotation.rotationId === selectedSummary.rotationId
-      );
-
-      const updatedDetails = await getRotationDetails(
+      await updateRotationMealStatus(
         mealPlanId,
-        selectedSummary.rotationId
+        selectedRotation.rotationId,
+        item.rotationMealId,
+        nextStatus
+      );
+    } catch (error) {
+      console.log("Toggle cooked failed:", error);
+
+      const refreshedRotation = await getRotationDetails(
+        mealPlanId,
+        selectedRotation.rotationId
       );
 
-      setSelectedIndex(newIndex);
-      setSelectedRotation(updatedDetails);
-    } catch (error) {
-      console.log("Complete rotation failed:", error);
+      setSelectedRotation(refreshedRotation);
 
       const message =
-        error instanceof Error ? error.message : "Unable to complete rotation.";
+        error instanceof Error
+          ? error.message
+          : "Unable to update cooked status.";
 
-      Alert.alert("Could not complete rotation", message);
+      Alert.alert("Could not update cooked status", message);
     } finally {
-      setCompleting(false);
+      setTogglingMealId(null);
     }
   };
 
@@ -467,7 +479,11 @@ export default function RotationScreen() {
   };
 
   const handleNext = async () => {
-    if (isBusy || selectedIndex < 0 || selectedIndex >= rotationSummaries.length - 1) {
+    if (
+      isBusy ||
+      selectedIndex < 0 ||
+      selectedIndex >= rotationSummaries.length - 1
+    ) {
       return;
     }
 
@@ -519,41 +535,11 @@ export default function RotationScreen() {
         <View style={AppStyles.card}>
           <Text style={AppStyles.heading}>No rotations yet</Text>
           <Text style={AppStyles.body}>
-            Generate a rotation to create your first planned rotation.
+            Generate a rotation to create your first active rotation.
           </Text>
         </View>
       ) : (
         <>
-          <View style={AppStyles.rowBetween}>
-            {selectedSummary?.status === "planned" ? (
-              <Pressable
-                onPress={handleActivateRotation}
-                style={AppStyles.textAction}
-                disabled={isBusy}
-              >
-                <Text style={AppStyles.textActionText}>
-                  {activating ? "Activating..." : "Activate"}
-                </Text>
-              </Pressable>
-            ) : (
-              <View />
-            )}
-
-            {selectedSummary?.status === "active" ? (
-              <Pressable
-                onPress={handleCompleteRotation}
-                style={AppStyles.textAction}
-                disabled={isBusy}
-              >
-                <Text style={AppStyles.textActionText}>
-                  {completing ? "Completing..." : "Complete"}
-                </Text>
-              </Pressable>
-            ) : (
-              <View />
-            )}
-          </View>
-
           <View style={AppStyles.compactListContainer}>
             <FlatList
               data={selectedRotation.meals}
@@ -565,10 +551,13 @@ export default function RotationScreen() {
                 <RotationRow
                   item={item}
                   editable={!!canEditCurrentRotation}
+                  showCheckbox={selectedSummary?.status === "active"}
                   isSwapping={swappingMealId === item.rotationMealId}
+                  isTogglingCooked={togglingMealId === item.rotationMealId}
                   onOpenMeal={handleOpenMeal}
                   onChooseMeal={handleChooseMeal}
                   onAutoSwapMeal={handleAutoSwapMeal}
+                  onToggleCooked={handleToggleCooked}
                 />
               )}
             />
@@ -604,6 +593,7 @@ export default function RotationScreen() {
                 Next
               </Text>
             </Pressable>
+
           </View>
         </>
       )}
