@@ -1,3 +1,5 @@
+// app/(main)/catalog.tsx
+
 import { router, useFocusEffect } from "expo-router";
 import { useCallback, useRef, useState } from "react";
 import { FlatList, Pressable, Text, View } from "react-native";
@@ -71,17 +73,17 @@ function MealRow({ item, onOpenMeal, onSetInclude }: MealRowProps) {
       <Pressable
         onPress={() => onOpenMeal(item.id)}
         style={[
-          AppStyles.sheetRow,
+          AppStyles.listRow,
           isIncluded
-            ? AppStyles.sheetRowIncluded
-            : AppStyles.sheetRowExcluded,
+            ? AppStyles.listRowIncluded
+            : AppStyles.listRowExcluded,
         ]}
       >
         <Text
           style={
             isIncluded
-              ? AppStyles.sheetRowTextIncluded
-              : AppStyles.sheetRowTextExcluded
+              ? AppStyles.body
+              : AppStyles.listRowTextExcluded
           }
           numberOfLines={1}
           ellipsizeMode="tail"
@@ -171,14 +173,14 @@ export default function CatalogScreen() {
       ) : meals.length === 0 ? (
         <Text style={AppStyles.body}>No dishes yet.</Text>
       ) : (
-        <View style={AppStyles.sheetContainer}>
+        <View style={AppStyles.listContainer}>
           <FlatList
             data={meals}
             keyExtractor={(item) => item.id}
             showsVerticalScrollIndicator={true}
             bounces={false}
             contentInsetAdjustmentBehavior="never"
-            contentContainerStyle={AppStyles.sheetListContent}
+            
             renderItem={({ item }) => (
               <MealRow
                 item={item}

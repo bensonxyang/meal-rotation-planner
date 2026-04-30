@@ -1,6 +1,8 @@
-export type RotationStatus = "new" | "active" | "completed";
+// models/models.ts
 
-export type RotationMealStatus = "new" | "current" | "cooked";
+export type RotationStatus = "active" | "completed";
+
+export type RotationMealStatus = "planned" | "cooked";
 
 export type MealPlanRole = "owner" | "member";
 

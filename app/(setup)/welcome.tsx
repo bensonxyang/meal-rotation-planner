@@ -35,7 +35,7 @@ export default function SetupWelcomeScreen() {
       return;
     }
 
-    router.push("/(setup)/join");
+    router.push("/join");
   };
 
   return (
